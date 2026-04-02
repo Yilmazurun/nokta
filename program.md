@@ -131,8 +131,14 @@ These are explicitly out of scope for v0.1. Building any of these will result in
 - **Analytics / telemetry** — No Mixpanel, no Amplitude, no crash reporting. Reason: adds dependency weight and privacy concerns for zero v0.1 value.
 - **Offline-first sync** — Data lives in AsyncStorage, period. No conflict resolution, no delta sync. Reason: sync is a hard distributed systems problem — defer to v0.2+.
 - **Internationalization (i18n)** — English only for v0.1. Turkish can be added in v0.2. Reason: i18n adds string management overhead that slows iteration.
+- **Push notifications** — No FCM, no APNs, no notification scheduling. Reason: notifications require backend infrastructure and device permissions that add complexity without improving the core idea-maturation loop.
+- **Dark mode / theming** — Single light theme only for v0.1. Reason: theming systems add component complexity and distract from functional completeness. Visual polish comes after product logic is proven.
+- **Export to external formats** — No PDF export, no Notion integration, no email sending. Reason: export pipelines require external API keys and error handling that bloat the MVP surface area.
+- **Undo / redo history** — No action history, no rollback of maturity transitions. Reason: undo stacks require immutable state architecture that is premature for v0.1. Forward-only progression keeps the data model simple.
+- **Search and filtering** — No full-text search across ideas, no tag-based filtering. Reason: search requires indexing logic that adds zero value when the idea count is small (max 50 ideas enforced by FEATURES.MAX_IDEAS).
+- **Image or file attachments** — No photo uploads, no document attachments to ideas. Reason: binary asset storage requires either a backend or complex base64 encoding in AsyncStorage, both out of scope.
 
----
+**Enforcement:** CI checks that no PR introduces any of the above. Any PR adding dependencies or screens related to these features is auto-rejected.
 
 ## 4. DATA CONTRACTS
 
@@ -603,23 +609,32 @@ docs(mobile-md): improve LLM contract section
 ## 12. TESTING PHILOSOPHY
 
 ### Valid Test = Tests User Behavior
+
 "If I refactored internals but kept same UX, would this test pass?" Yes → valid. No → rewrite.
 
+A valid test describes a user action and asserts a visible outcome. It does not test implementation details like internal state variables, private functions, or component structure.
+
 ### Anti-Patterns (AUTO-REJECT)
+
 - `expect(true).toBe(true)` — tests nothing
 - Snapshot spam on every component — breaks on every change
 - Mock everything — if you mock storage, LLM, navigation, AND the component, you're testing nothing
 - Duplicate tests with different variable names
 - Tests without assertions
+- Testing React internals (`useState` values, refs, internal methods)
+- Asserting on CSS class names or style objects — these are implementation details
+- Over-mocking: if your test mocks more than 2 dependencies, reconsider the design
 
 ### Minimum Requirements
+
 - New component → at least 1 render test
 - New service function → at least 2 tests (happy + error)
 - Every maturity transition → covered by test
 - Every golden flow → integration test
+- Storage service → at least 3 tests: write, read, and missing-key fallback
+- LLM service → at least 2 tests: mock response returned, timeout handled
 
 ### Golden Flow Test Example
-
 ```typescript
 test("user can create a new idea from spark", async () => {
   render(<App />);
@@ -631,10 +646,33 @@ test("user can create a new idea from spark", async () => {
 });
 ```
 
+### Maturity Transition Test Example
+```typescript
+test("idea transitions from DOT to LINE after first answer", async () => {
+  render(<IdeaChatScreen ideaId="test-id" />);
+  expect(screen.getByTestId("maturity-dot")).toBeTruthy();
+  fireEvent.changeText(screen.getByTestId("message-input"), "It solves last-mile delivery");
+  fireEvent.press(screen.getByTestId("send-button"));
+  expect(await screen.findByTestId("maturity-line")).toBeTruthy();
+});
+```
+
+### Persistence Test Example
+```typescript
+test("messages are restored after app restart", async () => {
+  const idea = createMockIdea({ id: "abc", messages: [mockMessage] });
+  await StorageService.saveIdea(idea);
+  const restored = await StorageService.getIdea("abc");
+  expect(restored?.messages).toHaveLength(1);
+  expect(restored?.messages[0].content).toBe(mockMessage.content);
+});
+```
+
 ### Test Location
+
 Co-located: `src/features/idea/components/__tests__/IdeaCard.test.tsx`
 
----
+All test files must follow the pattern `<ComponentOrService>.test.ts(x)` and live inside `__tests__/` folders adjacent to the source file they test.
 
 ## AUTONOMY MANDATE
 
